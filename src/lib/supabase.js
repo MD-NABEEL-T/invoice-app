@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import { isDemoMode, isAuthenticated } from './auth.js';
+import { demoSupabase } from './demoData.js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey =
@@ -23,10 +25,26 @@ if (typeof window !== 'undefined' && window.localStorage) {
   }
 }
 
-export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '', {
+const realSupabase = createClient(supabaseUrl || '', supabaseAnonKey || '', {
   auth: {
     persistSession: false,
     autoRefreshToken: false,
     detectSessionInUrl: false,
   },
 });
+
+function getActiveClient() {
+  if (isDemoMode() || !isAuthenticated()) {
+    return demoSupabase;
+  }
+  return realSupabase;
+}
+
+export const supabase = {
+  from(table) {
+    return getActiveClient().from(table);
+  },
+  rpc(fnName, params) {
+    return getActiveClient().rpc(fnName, params);
+  },
+};

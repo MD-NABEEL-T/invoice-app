@@ -5,7 +5,6 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="icon" type="image/jpeg" href="/KhansaEnterprises.jpg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
     <meta name="theme-color" content="#0f172a" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -14,15 +13,207 @@
     <meta name="apple-mobile-web-app-title" content="Khansa Invoices" />
     <meta name="description" content="GST Invoicing for Khansa Enterprises" />
     <title>Khansa Invoices - GST Invoicing</title>
+    <script>
+      // ES5-compatible polyfills & boot recovery for older Android phones (Chrome 60-92, Samsung Internet, older WebViews)
+      (function () {
+        try {
+          var g = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : self);
+          if (typeof globalThis === 'undefined' && g) {
+            g.globalThis = g;
+          }
+          if (typeof g.queueMicrotask !== 'function') {
+            g.queueMicrotask = function (cb) {
+              if (typeof Promise === 'function') {
+                Promise.resolve().then(cb);
+              } else {
+                setTimeout(cb, 0);
+              }
+            };
+          }
+          if (typeof Object.hasOwn !== 'function') {
+            Object.hasOwn = function (obj, prop) {
+              if (obj == null) throw new TypeError('Cannot convert undefined or null to object');
+              return Object.prototype.hasOwnProperty.call(Object(obj), prop);
+            };
+          }
+          if (typeof Object.fromEntries !== 'function') {
+            Object.fromEntries = function (entries) {
+              var obj = {};
+              if (!entries) return obj;
+              if (typeof entries[Symbol.iterator] === 'function') {
+                var it = entries[Symbol.iterator]();
+                var step;
+                while (!(step = it.next()).done) {
+                  var pair = step.value;
+                  if (pair) obj[pair[0]] = pair[1];
+                }
+              } else if (Array.isArray(entries)) {
+                for (var i = 0; i < entries.length; i++) {
+                  if (entries[i]) obj[entries[i][0]] = entries[i][1];
+                }
+              }
+              return obj;
+            };
+          }
+          if (typeof Promise === 'function' && typeof Promise.allSettled !== 'function') {
+            Promise.allSettled = function (promises) {
+              var arr = Array.prototype.slice.call(promises || []);
+              return Promise.all(arr.map(function (p) {
+                return Promise.resolve(p).then(
+                  function (value) { return { status: 'fulfilled', value: value }; },
+                  function (reason) { return { status: 'rejected', reason: reason }; }
+                );
+              }));
+            };
+          }
+          if (typeof Promise === 'function' && typeof Promise.any !== 'function') {
+            Promise.any = function (promises) {
+              var arr = Array.prototype.slice.call(promises || []);
+              return new Promise(function (resolve, reject) {
+                if (arr.length === 0) return reject(new Error('All promises were rejected'));
+                var errors = new Array(arr.length);
+                var rejected = 0;
+                arr.forEach(function (p, i) {
+                  Promise.resolve(p).then(resolve, function (err) {
+                    errors[i] = err;
+                    rejected++;
+                    if (rejected === arr.length) reject(new Error('All promises were rejected'));
+                  });
+                });
+              });
+            };
+          }
+          if (typeof Array.prototype.at !== 'function') {
+            Object.defineProperty(Array.prototype, 'at', {
+              value: function (n) {
+                n = Math.trunc(n) || 0;
+                if (n < 0) n += this.length;
+                if (n < 0 || n >= this.length) return undefined;
+                return this[n];
+              },
+              writable: true,
+              configurable: true
+            });
+          }
+          if (typeof String.prototype.at !== 'function') {
+            Object.defineProperty(String.prototype, 'at', {
+              value: function (n) {
+                n = Math.trunc(n) || 0;
+                if (n < 0) n += this.length;
+                if (n < 0 || n >= this.length) return undefined;
+                return this.charAt(n);
+              },
+              writable: true,
+              configurable: true
+            });
+          }
+          if (typeof Array.prototype.flat !== 'function') {
+            Object.defineProperty(Array.prototype, 'flat', {
+              value: function (depth) {
+                var d = depth === undefined ? 1 : Number(depth);
+                var res = [];
+                (function flatten(arr, cur) {
+                  for (var i = 0; i < arr.length; i++) {
+                    if (Array.isArray(arr[i]) && cur > 0) flatten(arr[i], cur - 1);
+                    else res.push(arr[i]);
+                  }
+                })(this, d);
+                return res;
+              },
+              writable: true,
+              configurable: true
+            });
+          }
+          if (typeof Array.prototype.flatMap !== 'function') {
+            Object.defineProperty(Array.prototype, 'flatMap', {
+              value: function (fn, thisArg) {
+                return this.map(fn, thisArg).flat(1);
+              },
+              writable: true,
+              configurable: true
+            });
+          }
+          if (typeof String.prototype.replaceAll !== 'function') {
+            Object.defineProperty(String.prototype, 'replaceAll', {
+              value: function (search, replacement) {
+                if (search instanceof RegExp) {
+                  if (!search.global) throw new TypeError('replaceAll must be called with a global RegExp');
+                  return this.replace(search, replacement);
+                }
+                return this.split(String(search)).join(String(replacement));
+              },
+              writable: true,
+              configurable: true
+            });
+          }
+          if (typeof Element !== 'undefined' && Element.prototype && typeof Element.prototype.replaceChildren !== 'function') {
+            Element.prototype.replaceChildren = function () {
+              while (this.firstChild) this.removeChild(this.firstChild);
+              for (var i = 0; i < arguments.length; i++) {
+                var n = arguments[i];
+                this.appendChild(typeof n === 'string' ? document.createTextNode(n) : n);
+              }
+            };
+          }
+        } catch (polyErr) {
+          // Non-fatal polyfill setup error
+        }
+
+        // Global boot recovery if app fails to mount on an old browser or broken cache
+        window.__khansaBootDone = false;
+        window.__khansaBootError = '';
+        window.__khansaClearAndReload = function () {
+          var reload = function () { window.location.reload(true); };
+          try {
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              }).then(function () {
+                if (typeof caches !== 'undefined' && caches.keys) {
+                  return caches.keys().then(function (keys) {
+                    return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+                  });
+                }
+              }).then(reload, reload);
+              return;
+            }
+          } catch (e) {}
+          reload();
+        };
+
+        function showBootFallback(errMsg) {
+          if (window.__khansaBootDone) return;
+          var root = document.getElementById('root');
+          if (!root || root.firstChild) return;
+          root.innerHTML =
+            '<div style="max-width:420px;margin:40px auto;padding:20px;font-family:sans-serif;background:#fff;border:2px solid #cbd5e1;border-radius:16px;text-align:center;">' +
+            '<h2 style="margin:0 0 8px;font-size:18px;color:#0f172a;">Unable to load Khansa Invoices</h2>' +
+            '<p style="margin:0 0 12px;font-size:13px;color:#475569;">Please clear app cache and reload, or open the link in Google Chrome.</p>' +
+            (errMsg ? '<pre style="text-align:left;font-size:11px;background:#f8fafc;padding:8px;border-radius:8px;overflow:auto;color:#991b1b;margin:0 0 14px;">' + String(errMsg).replace(/</g, '&lt;') + '</pre>' : '') +
+            '<button onclick="window.__khansaClearAndReload()" style="padding:10px 18px;border:none;border-radius:10px;background:#0f172a;color:#fff;font-weight:bold;font-size:14px;cursor:pointer;">Clear Cache &amp; Reload</button>' +
+            '</div>';
+        }
+
+        window.addEventListener('error', function (e) {
+          var msg = (e && (e.message || (e.error && e.error.message))) || '';
+          if (msg && msg.indexOf('import.meta.resolve') !== -1) return;
+          if (!window.__khansaBootDone && msg) {
+            window.__khansaBootError = msg;
+          }
+        });
+        setTimeout(function () {
+          if (!window.__khansaBootDone) {
+            showBootFallback(window.__khansaBootError);
+          }
+        }, 12000);
+        window.addEventListener('vite:preloadError', function () {
+          window.location.reload();
+        });
+      })();
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 min-h-screen">
     <div id="root"></div>
-    <script>
-      // Automatically refresh stale client tabs when new code hashes are deployed
-      window.addEventListener('vite:preloadError', () => {
-        window.location.reload();
-      });
-    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

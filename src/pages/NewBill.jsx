@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
-import { financialYear, paiseToRupees, calcInvoice } from '../lib/tax.js';
+import { isDemoMode } from '../lib/auth.js';
+import { financialYear, paiseToRupees, calcInvoice, formatInvoiceNo } from '../lib/tax.js';
 import {
   parseQuantityToMilli,
   formatMilliToQuantity,
@@ -14,9 +15,19 @@ import {
 import { formatRupees, formatDisplayDate } from '../lib/billUtils.js';
 import { validateHSN } from '../lib/itemValidation.js';
 import { COMMON_HSN_CODES } from '../lib/hsnCodes.js';
-import { buildVectorInvoicePdf } from '../lib/vectorPdfGenerator.js';
 
 const DRAFT_STORAGE_KEY = 'draft_new_bill';
+
+function normalizeAddressForMatch(addr) {
+  return String(addr || '').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function generateLocalLineId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return String(Date.now() + Math.random());
+}
 
 function getTodayLocalDate() {
   const d = new Date();
@@ -55,6 +66,20 @@ export default function NewBill() {
   const [branches, setBranches] = useState([]);
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [chosenAddress, setChosenAddress] = useState('');
+  const [savedInvoiceAddress, setSavedInvoiceAddress] = useState('');
+
+  // Refs to coordinate branch matching cleanly across async loads without stale closures
+  const selectedBranchIdRef = useRef('');
+  const chosenAddressRef = useRef('');
+  const userPickedBranchRef = useRef(false);
+
+  useEffect(() => {
+    selectedBranchIdRef.current = selectedBranchId;
+  }, [selectedBranchId]);
+
+  useEffect(() => {
+    chosenAddressRef.current = chosenAddress;
+  }, [chosenAddress]);
 
   const [buyerOrderNo, setBuyerOrderNo] = useState('');
   const [buyerOrderDate, setBuyerOrderDate] = useState('');
@@ -104,6 +129,7 @@ export default function NewBill() {
   // 5. Draft Safety State
   // ---------------------------------------------------------------------------
   const [draftRestored, setDraftRestored] = useState(false);
+  const [nextBillNo, setNextBillNo] = useState(null);
 
   // ===========================================================================
   // Effect: Gate Check get_numbering_status
@@ -117,6 +143,7 @@ export default function NewBill() {
         throw error;
       }
       setGateSet(Boolean(data?.is_set));
+      setNextBillNo(data?.is_set ? formatInvoiceNo((data.last_number ?? 0) + 1, fy) : null);
     } catch (err) {
       console.error('Error checking numbering status:', err);
       setGateError(err.message || 'Failed to verify invoice numbering series');
@@ -216,48 +243,59 @@ export default function NewBill() {
           setDespatchedThrough((prev) => prev || latestInv[0].despatched_through);
         }
 
-        // 4. Restore draft from localStorage (if exists)
+        // 4. Restore draft from localStorage ONLY on a fresh new bill (never when editing or copying)
         let hasDraft = false;
-        try {
-          const savedDraftJson = localStorage.getItem(DRAFT_STORAGE_KEY);
-          if (savedDraftJson) {
-            const draft = JSON.parse(savedDraftJson);
-            if (
-              draft &&
-              (draft.selectedBuyerId ||
-                draft.buyerOrderNo ||
-                (Array.isArray(draft.lines) && draft.lines.length > 0))
-            ) {
-              hasDraft = true;
-              if (draft.billDate) setBillDate(draft.billDate);
-              if (draft.selectedBuyerId) setSelectedBuyerId(draft.selectedBuyerId);
-              if (draft.selectedBranchId) setSelectedBranchId(draft.selectedBranchId);
-              if (draft.chosenAddress) setChosenAddress(draft.chosenAddress);
-              if (draft.buyerOrderNo) setBuyerOrderNo(draft.buyerOrderNo);
-              if (draft.buyerOrderDate) setBuyerOrderDate(draft.buyerOrderDate);
-              if (draft.deliveryNo) setDeliveryNo(draft.deliveryNo);
-              if (draft.deliveryDate) setDeliveryDate(draft.deliveryDate);
-              if (draft.despatchedThrough) setDespatchedThrough(draft.despatchedThrough);
-              if (draft.destination) setDestination(draft.destination);
-              if (draft.termsOfDelivery) setTermsOfDelivery(draft.termsOfDelivery);
-              if (draft.freightAmount !== undefined && draft.freightAmount !== null) setFreightAmount(String(draft.freightAmount));
-              if (Array.isArray(draft.lines) && draft.lines.length > 0) {
-                setLines(draft.lines);
+        if (!editBillId && !copyFromId) {
+          try {
+            const savedDraftJson = localStorage.getItem(DRAFT_STORAGE_KEY);
+            if (savedDraftJson) {
+              const draft = JSON.parse(savedDraftJson);
+              if (
+                draft &&
+                (draft.selectedBuyerId ||
+                  draft.buyerOrderNo ||
+                  (Array.isArray(draft.lines) && draft.lines.length > 0))
+              ) {
+                hasDraft = true;
+                if (draft.billDate) setBillDate(draft.billDate);
+                if (draft.selectedBuyerId) setSelectedBuyerId(draft.selectedBuyerId);
+                if (draft.selectedBranchId) {
+                  selectedBranchIdRef.current = draft.selectedBranchId;
+                  setSelectedBranchId(draft.selectedBranchId);
+                }
+                if (draft.chosenAddress) {
+                  chosenAddressRef.current = draft.chosenAddress;
+                  setChosenAddress(draft.chosenAddress);
+                }
+                if (draft.buyerOrderNo) setBuyerOrderNo(draft.buyerOrderNo);
+                if (draft.buyerOrderDate) setBuyerOrderDate(draft.buyerOrderDate);
+                if (draft.deliveryNo) setDeliveryNo(draft.deliveryNo);
+                if (draft.deliveryDate) setDeliveryDate(draft.deliveryDate);
+                if (draft.despatchedThrough) setDespatchedThrough(draft.despatchedThrough);
+                if (draft.destination) setDestination(draft.destination);
+                if (draft.termsOfDelivery) setTermsOfDelivery(draft.termsOfDelivery);
+                if (draft.freightAmount !== undefined && draft.freightAmount !== null) setFreightAmount(String(draft.freightAmount));
+                if (Array.isArray(draft.lines) && draft.lines.length > 0) {
+                  setLines(draft.lines);
+                }
+                setDraftRestored(true);
               }
-              setDraftRestored(true);
             }
+          } catch (draftErr) {
+            console.warn('Could not restore draft:', draftErr);
           }
-        } catch (draftErr) {
-          console.warn('Could not restore draft:', draftErr);
         }
 
         // Set Defaults on a NEW bill only (not when editing, copying, or restoring a draft)
         if (!editBillId && !copyFromId && !hasDraft && buyersData && buyersData.length > 0) {
-          const defaultBuyer = buyersData.find(
-            (b) => b.name && b.name.trim().toUpperCase() === 'KH EXPORT INDIA PRIVATE LTD'
-          ) || buyersData.find(
-            (b) => b.name && b.name.toUpperCase().includes('KH EXPORT')
-          );
+          const defaultBuyer =
+            buyersData.find(
+              (b) => b.name && b.name.trim().toUpperCase() === 'KH EXPORT INDIA PRIVATE LTD'
+            ) ||
+            buyersData.find(
+              (b) => b.name && b.name.toUpperCase().includes('KH EXPORT')
+            ) ||
+            (isDemoMode() ? buyersData[0] : null);
           if (defaultBuyer) {
             setSelectedBuyerId(defaultBuyer.id);
           }
@@ -296,9 +334,15 @@ export default function NewBill() {
         if (!inv || !isSubscribed) return;
 
         setExistingInvoice(inv);
+        userPickedBranchRef.current = false;
+        selectedBranchIdRef.current = '';
         if (inv.invoice_date) setBillDate(inv.invoice_date);
+        if (inv.buyer_address) {
+          chosenAddressRef.current = inv.buyer_address;
+          setChosenAddress(inv.buyer_address);
+          setSavedInvoiceAddress(inv.buyer_address);
+        }
         if (inv.buyer_id) setSelectedBuyerId(inv.buyer_id);
-        if (inv.buyer_address) setChosenAddress(inv.buyer_address);
         if (inv.buyer_order_no !== null && inv.buyer_order_no !== undefined) setBuyerOrderNo(String(inv.buyer_order_no).toUpperCase());
         if (inv.buyer_order_date) setBuyerOrderDate(inv.buyer_order_date);
         if (inv.delivery_no !== null && inv.delivery_no !== undefined) setDeliveryNo(String(inv.delivery_no));
@@ -373,8 +417,14 @@ export default function NewBill() {
         if (!inv || !isSubscribed) return;
 
         setCopiedFromNotice(`Copied details from bill ${inv.invoice_no}. A new invoice number will be assigned at finalization.`);
+        userPickedBranchRef.current = false;
+        selectedBranchIdRef.current = '';
+        if (inv.buyer_address) {
+          chosenAddressRef.current = inv.buyer_address;
+          setChosenAddress(inv.buyer_address);
+          setSavedInvoiceAddress(inv.buyer_address);
+        }
         if (inv.buyer_id) setSelectedBuyerId(inv.buyer_id);
-        if (inv.buyer_address) setChosenAddress(inv.buyer_address);
         if (inv.buyer_order_no !== null && inv.buyer_order_no !== undefined) setBuyerOrderNo(String(inv.buyer_order_no).toUpperCase());
         if (inv.buyer_order_date) setBuyerOrderDate(inv.buyer_order_date);
         if (inv.delivery_no !== null && inv.delivery_no !== undefined) setDeliveryNo(String(inv.delivery_no));
@@ -432,7 +482,9 @@ export default function NewBill() {
     async function loadBranches(buyerId) {
       if (!buyerId) {
         setBranches([]);
+        selectedBranchIdRef.current = '';
         setSelectedBranchId('');
+        chosenAddressRef.current = '';
         setChosenAddress('');
         return;
       }
@@ -453,31 +505,57 @@ export default function NewBill() {
         );
         setBranches(validBranches);
 
-        // If previously selected branch belongs to this buyer, retain it; else default to LGD / preferred branch
-        setSelectedBranchId((prev) => {
-          const exists = validBranches.find((b) => b.id === prev);
-          if (exists) {
-            setChosenAddress(exists.address);
-            return prev;
+        // Determine the best matching branch without mutating state inside another setState updater
+        const currentBranchId = selectedBranchIdRef.current;
+        const currentAddr = chosenAddressRef.current;
+
+        // 1. If user or draft already selected a valid branch ID for this buyer, preserve it
+        const existingById = currentBranchId
+          ? validBranches.find((b) => String(b.id) === String(currentBranchId))
+          : null;
+        if (existingById) {
+          setSelectedBranchId(existingById.id);
+          setChosenAddress(existingById.address);
+          return;
+        }
+
+        // 2. In Edit / Copy mode (or when an address is already present), match the saved address to a branch
+        if ((editBillId || copyFromId) && currentAddr) {
+          const normTarget = normalizeAddressForMatch(currentAddr);
+          const matchedByAddr = validBranches.find(
+            (b) => normalizeAddressForMatch(b.address) === normTarget
+          );
+          if (matchedByAddr) {
+            selectedBranchIdRef.current = matchedByAddr.id;
+            setSelectedBranchId(matchedByAddr.id);
+            chosenAddressRef.current = matchedByAddr.address;
+            setChosenAddress(matchedByAddr.address);
+            return;
           }
-          if (validBranches.length > 0) {
-            // For a new bill, default to the branch literally named "LGD" when buyer is KH EXPORT
-            if (!editBillId && !copyFromId) {
-              const preferredBranch =
-                validBranches.find((b) => b.label && b.label.trim().toUpperCase() === 'LGD') ||
-                validBranches.find((b) => b.name && b.name.trim().toUpperCase() === 'LGD') ||
-                validBranches.find((b) => b.label && b.label.toUpperCase().includes('LGD'));
-              if (preferredBranch) {
-                setChosenAddress(preferredBranch.address);
-                return preferredBranch.id;
-              }
-            }
-            setChosenAddress(validBranches[0].address);
-            return validBranches[0].id;
-          }
+          // Address is custom or archived: keep it intact instead of overwriting with Vellore!
+          selectedBranchIdRef.current = '__saved__';
+          setSelectedBranchId('__saved__');
+          setChosenAddress(currentAddr);
+          return;
+        }
+
+        // 3. On a fresh new bill, default to "LGD" branch when available, else first active branch
+        if (validBranches.length > 0) {
+          const preferredBranch =
+            validBranches.find((b) => b.label && b.label.trim().toUpperCase() === 'LGD') ||
+            validBranches.find((b) => b.name && b.name.trim().toUpperCase() === 'LGD') ||
+            validBranches.find((b) => b.label && b.label.toUpperCase().includes('LGD'));
+          const chosen = preferredBranch || validBranches[0];
+          selectedBranchIdRef.current = chosen.id;
+          setSelectedBranchId(chosen.id);
+          chosenAddressRef.current = chosen.address;
+          setChosenAddress(chosen.address);
+        } else {
+          selectedBranchIdRef.current = '';
+          setSelectedBranchId('');
+          chosenAddressRef.current = '';
           setChosenAddress('');
-          return '';
-        });
+        }
       } catch (err) {
         console.error('Error fetching branches:', err);
       }
@@ -487,13 +565,22 @@ export default function NewBill() {
     return () => {
       isCancelled = true;
     };
-  }, [selectedBuyerId]);
+  }, [selectedBuyerId, editBillId, copyFromId]);
 
   // When branch selection dropdown changes
   const handleBranchChange = (branchId) => {
+    userPickedBranchRef.current = true;
+    selectedBranchIdRef.current = branchId;
     setSelectedBranchId(branchId);
-    const branch = branches.find((b) => b.id === branchId);
-    setChosenAddress(branch ? branch.address : '');
+    if (branchId === '__saved__') {
+      chosenAddressRef.current = savedInvoiceAddress;
+      setChosenAddress(savedInvoiceAddress);
+      return;
+    }
+    const branch = branches.find((b) => String(b.id) === String(branchId));
+    const nextAddr = branch ? branch.address : '';
+    chosenAddressRef.current = nextAddr;
+    setChosenAddress(nextAddr);
   };
 
   // Sync delivery date when bill date changes if delivery date was equal to previous bill date
@@ -506,9 +593,10 @@ export default function NewBill() {
   };
 
   // ===========================================================================
-  // Autosave Draft to localStorage
+  // Autosave Draft to localStorage (New bills only; never overwrite while editing)
   // ===========================================================================
   useEffect(() => {
+    if (isEditMode || loadingExisting) return;
     try {
       const draftState = {
         billDate,
@@ -543,6 +631,8 @@ export default function NewBill() {
     termsOfDelivery,
     freightAmount,
     lines,
+    isEditMode,
+    loadingExisting,
   ]);
 
   const handleDiscardDraft = () => {
@@ -595,7 +685,7 @@ export default function NewBill() {
     }
 
     const newLine = {
-      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+      id: generateLocalLineId(),
       item_id: item.id,
       description: item.description,
       hsn: item.hsn || '',
@@ -714,7 +804,7 @@ export default function NewBill() {
 
       // Add directly as a line on the bill
       const newLine = {
-        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+        id: generateLocalLineId(),
         item_id: created.id,
         description: created.description,
         hsn: created.hsn || '',
@@ -840,7 +930,8 @@ export default function NewBill() {
       const payload = buildInvoicePayload({ header, lines, roundToRupee: true });
 
       // Webhook dispatch helper for email and Google Sheets automation
-      const sendBillEmailWebhook = (invoiceNo, isEdit = false) => {
+      const sendBillEmailWebhook = async (invoiceNo, isEdit = false) => {
+        if (isDemoMode()) return;
         const webhookUrl =
           import.meta.env.VITE_EMAIL_WEBHOOK_URL ||
           localStorage.getItem('khansa_gsheet_webhook_url') ||
@@ -854,6 +945,7 @@ export default function NewBill() {
 
         let pdfBase64 = '';
         try {
+          const { buildVectorInvoicePdf } = await import('../lib/vectorPdfGenerator.js');
           const invoiceObj = {
             invoice_no: invoiceNo,
             invoice_date: header.invoice_date,
@@ -1043,6 +1135,11 @@ export default function NewBill() {
           // Ensure exact client-calculated tax and totals are persisted,
           // and ensure destination/terms_of_delivery are explicitly synced (so empty destination is cleared)
           const extraUpdate = {
+            buyer_id: header.buyer_id || null,
+            buyer_name: header.buyer_name,
+            buyer_gstin: header.buyer_gstin,
+            buyer_state_code: header.buyer_state_code || '33',
+            buyer_address: header.buyer_address,
             destination: header.destination || null,
             terms_of_delivery: header.terms_of_delivery || null,
             delivery_date: header.delivery_date || null,
@@ -1093,6 +1190,11 @@ export default function NewBill() {
         // Guarantee line items freight_paise and totals are strictly persisted,
         // and ensure destination/terms_of_delivery are explicitly synced
         const extraUpdate = {
+          buyer_id: header.buyer_id || null,
+          buyer_name: header.buyer_name,
+          buyer_gstin: header.buyer_gstin,
+          buyer_state_code: header.buyer_state_code || '33',
+          buyer_address: header.buyer_address,
           destination: header.destination || null,
           terms_of_delivery: header.terms_of_delivery || null,
           delivery_date: header.delivery_date || null,
@@ -1354,7 +1456,12 @@ export default function NewBill() {
               {isEditMode ? (
                 <span>Editing finalized invoice &bull; Financial Year: <span className="font-mono font-bold text-slate-900">{derivedFy}</span></span>
               ) : (
-                <span>Financial Year: <span className="font-mono font-bold text-slate-900">{derivedFy}</span></span>
+                <span>
+                  Financial Year: <span className="font-mono font-bold text-slate-900">{derivedFy}</span>
+                  {nextBillNo && (
+                    <> &bull; Next: <span className="font-mono font-bold text-brand">{nextBillNo}</span></>
+                  )}
+                </span>
               )}
             </p>
           </div>
@@ -1495,7 +1602,7 @@ export default function NewBill() {
                 <span>+ Add / Manage Units</span>
               </Link>
             </div>
-            {branches.length === 0 ? (
+            {branches.length === 0 && !savedInvoiceAddress ? (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
                 No active delivery unit address found for this buyer. Please add an address in Buyers &amp; Units.
               </div>
@@ -1505,6 +1612,9 @@ export default function NewBill() {
                 onChange={(e) => handleBranchChange(e.target.value)}
                 className="w-full min-h-[50px] px-4 py-3 rounded-2xl border-2 border-slate-400 bg-white text-slate-900 text-base font-bold"
               >
+                {selectedBranchId === '__saved__' && (
+                  <option value="__saved__">Saved Bill Address (Custom / Archived)</option>
+                )}
                 {branches.map((br) => (
                   <option key={br.id} value={br.id}>
                     {br.label}
@@ -1654,7 +1764,7 @@ export default function NewBill() {
             }}
             defaultValue=""
           >
-            <option value="">Quick pick: delivery unit</option>
+            <option value="">Quick pick Terms of Delivery from unit (optional)</option>
             {branches.map((b) => (
               <option key={b.id} value={b.label || b.name || b.address}>
                 {b.label || b.name || 'Branch'}
@@ -2226,6 +2336,13 @@ export default function NewBill() {
               <div className="flex justify-between">
                 <span className="text-slate-500">Buyer:</span>
                 <span className="font-bold text-slate-900">{selectedBuyer?.name}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 shrink-0">Branch / Unit:</span>
+                <span className="font-bold text-slate-900 text-right truncate">
+                  {branches.find((b) => String(b.id) === String(selectedBranchId))?.label ||
+                    (chosenAddress ? chosenAddress.split('\n')[0] : '-')}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Date:</span>

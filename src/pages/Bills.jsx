@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
 import { formatRupees, formatDisplayDate } from '../lib/billUtils.js';
@@ -9,40 +9,28 @@ export default function Bills() {
   const [errorMsg, setErrorMsg] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    let isCancelled = false;
+  const loadInvoices = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const { data, error } = await supabase
+        .from('invoices')
+        .select('id, fy, number, invoice_no, invoice_date, buyer_name, payable_paise, status, created_at')
+        .order('created_at', { ascending: false });
 
-    async function loadInvoices() {
-      setLoading(true);
-      setErrorMsg('');
-      try {
-        const { data, error } = await supabase
-          .from('invoices')
-          .select('id, fy, number, invoice_no, invoice_date, buyer_name, payable_paise, status, created_at')
-          .order('created_at', { ascending: false });
-
-        if (error) throw error;
-        if (!isCancelled) {
-          setInvoices(data || []);
-        }
-      } catch (err) {
-        console.error('Error fetching invoices:', err);
-        if (!isCancelled) {
-          setErrorMsg(err.message || 'Failed to load invoices.');
-        }
-      } finally {
-        if (!isCancelled) {
-          setLoading(false);
-        }
-      }
+      if (error) throw error;
+      setInvoices(data || []);
+    } catch (err) {
+      console.error('Error fetching invoices:', err);
+      setErrorMsg(err.message || 'Failed to load invoices.');
+    } finally {
+      setLoading(false);
     }
-
-    loadInvoices();
-
-    return () => {
-      isCancelled = true;
-    };
   }, []);
+
+  useEffect(() => {
+    loadInvoices();
+  }, [loadInvoices]);
 
   const filteredInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -57,7 +45,7 @@ export default function Bills() {
   return (
     <div className="space-y-5">
       {/* Top Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">
             Bills Register
@@ -67,15 +55,30 @@ export default function Bills() {
           </p>
         </div>
 
-        <Link
-          to="/new"
-          className="min-h-[48px] md:min-h-[40px] px-4 py-2.5 md:py-1.5 rounded-2xl md:rounded-xl btn-brand text-white font-black text-sm shadow-sm flex items-center space-x-1 cursor-pointer"
-        >
-          <svg className="w-5 h-5 stroke-[3]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-          </svg>
-          <span>New Bill</span>
-        </Link>
+        <div className="flex items-center space-x-2">
+          <button
+            type="button"
+            onClick={loadInvoices}
+            disabled={loading}
+            className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-bold text-xs flex items-center space-x-1 cursor-pointer"
+            title="Refresh bills"
+          >
+            <svg className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+
+          <Link
+            to="/new"
+            className="min-h-[48px] md:min-h-[42px] px-4 py-2.5 md:py-2 rounded-2xl md:rounded-xl btn-brand text-white font-black text-sm shadow-sm flex items-center space-x-1.5 cursor-pointer"
+          >
+            <svg className="w-5 h-5 stroke-[3]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>New Bill</span>
+          </Link>
+        </div>
       </div>
 
       {/* Search Input */}

@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { isDemoMode, isAuthenticated } from './auth.js';
 
 export const VAPID_PUBLIC_KEY =
   'BP6nRYXoL5a-C6UYDP0aZsCRIlPq9J6NemBODwKZIozvuia0R7Q2dpUdnQXD8Z79N5m_EE1z_8TIqhJ-2p4NsKU';
@@ -56,6 +57,9 @@ export async function getPushSubscriptionState() {
  * Subscribe current device to Web Push and save subscription in Supabase
  */
 export async function subscribeToPushNotifications() {
+  if (isDemoMode() || !isAuthenticated()) {
+    throw new Error('Push notifications are only available in signed-in live mode.');
+  }
   if (!isPushSupported()) {
     throw new Error('Push notifications are not supported on this browser/device.');
   }

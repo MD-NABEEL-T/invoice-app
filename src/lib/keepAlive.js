@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { isDemoMode, isAuthenticated } from './auth.js';
 
 const LAST_PING_KEY = 'khansa_db_last_ping';
 
@@ -7,6 +8,9 @@ const LAST_PING_KEY = 'khansa_db_last_ping';
  * Safe, idempotent, lightweight query.
  */
 export async function pingDatabase() {
+  if (isDemoMode() || !isAuthenticated()) {
+    return { success: false, skipped: true };
+  }
   try {
     const startTime = performance.now();
     const { data, error } = await supabase

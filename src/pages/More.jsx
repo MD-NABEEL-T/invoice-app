@@ -2,9 +2,16 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
 import { paiseToRupees } from '../lib/tax.js';
+import { isDemoMode, logoutSession } from '../lib/auth.js';
 
 export default function More() {
   const navigate = useNavigate();
+  const inDemo = isDemoMode();
+
+  const handleLogout = () => {
+    logoutSession();
+    navigate('/login', { replace: true });
+  };
 
   // Backup modal state
   const [backupModalOpen, setBackupModalOpen] = useState(false);
@@ -198,13 +205,34 @@ export default function More() {
             Business Profile
           </p>
           <p className="text-lg font-black text-slate-900 mt-0.5">
-            Khansa Enterprises
+            {inDemo ? 'Apex Industrial Supplies (Demo)' : 'Khansa Enterprises'}
           </p>
           <p className="text-xs font-semibold text-emerald-700 mt-0.5 flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block"></span>
             GST Intra-State Invoicing System
           </p>
         </div>
+      </div>
+
+      {/* Session Lock / Log Out */}
+      <div className="bg-white rounded-2xl border-2 border-slate-300 p-4 shadow-sm flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-black text-slate-900">
+            {inDemo ? 'Exit Demo Mode' : 'App Access'}
+          </p>
+          <p className="text-xs text-slate-500 font-medium">
+            {inDemo
+              ? 'Return to login screen or sign in with your password'
+              : 'Device stays signed in automatically; tap to lock app'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="min-h-[44px] px-4 py-2 rounded-xl border-2 border-red-300 bg-red-50 text-red-800 font-black text-xs hover:bg-red-100 transition cursor-pointer shrink-0"
+        >
+          {inDemo ? 'Exit Demo' : 'Log Out'}
+        </button>
       </div>
 
       {/* Menu List */}
@@ -251,6 +279,27 @@ export default function More() {
             );
           })}
         </div>
+      </div>
+
+      {/* Session Lock / Log Out */}
+      <div className="bg-white rounded-2xl border-2 border-slate-300 p-4 shadow-sm flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-black text-slate-900">
+            {inDemo ? 'Exit Demo Mode' : 'App Access'}
+          </p>
+          <p className="text-xs text-slate-500 font-medium">
+            {inDemo
+              ? 'Return to login screen or sign in with your password'
+              : 'Device stays signed in automatically; tap to lock app'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="min-h-[44px] px-4 py-2 rounded-xl border-2 border-red-300 bg-red-50 text-red-800 font-black text-xs hover:bg-red-100 transition cursor-pointer shrink-0"
+        >
+          {inDemo ? 'Exit Demo' : 'Log Out'}
+        </button>
       </div>
 
       {/* BACKUP & EXPORT MODAL */}

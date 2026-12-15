@@ -4,7 +4,7 @@ import { formatDisplayDate } from './billUtils.js';
 import { formatMilliToQuantity, numberToWordsIndian } from './billPayload.js';
 import { getHsnSummaryRows, getRateGroupSummary, formatPlainAmount, paginateInvoiceLines, normalizeLinesWithFreight } from './invoiceLayout.js';
 
-const DEFAULT_FIRM = {
+export const DEFAULT_FIRM = {
   name: 'KHANSA ENTERPRISES',
   address: '#158,Pudhupet 3rd Street,\nMELVISHARAM-632509\nRanipet District\nTamil Nadu.',
   gstin: '33AGXPF4947Q1ZH',
@@ -125,28 +125,21 @@ function drawCell(doc, textOrLines, x, y, w, h, options = {}) {
 }
 
 /**
- * Builds the official legal A4 PDF matching Excel Book1.xlsx sheet 230 exactly.
+ * Appends official legal A4 invoice page(s) for a single invoice onto an existing jsPDF document.
+ * Matches Excel Book1.xlsx / InvoiceSheet.jsx layout exactly.
  */
-export function buildVectorInvoicePdf(invoice, firmProfile = null, options = {}) {
+export function appendVectorInvoiceToPdf(doc, invoice, firmProfile = null, options = {}) {
   const firm = firmProfile || DEFAULT_FIRM;
   const copyLabel = options.copyLabel || '';
+  const startOnNewPage = Boolean(options.startOnNewPage);
   const isCancelled = invoice?.status === 'cancelled';
 
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: 'a4',
-    compress: true,
-  });
-
-  registerCarlitoFont(doc);
+  if (!doc.getFontList()['Carlito']) {
+    registerCarlitoFont(doc);
+  }
   const fontName = doc.getFontList()['Carlito'] ? 'Carlito' : 'Helvetica';
 
-  doc.setDrawColor(0, 0, 0);
-  doc.setTextColor(0, 0, 0);
-  doc.setLineWidth(0.176); // 0.5 pt
-
-  const rawLines = invoice?.lines || [];
+  const rawLines = [...(invoice?.lines || [])].sort((a, b) => (a.line_no || 0) - (b.line_no || 0));
   const lines = normalizeLinesWithFreight(rawLines, invoice?.freight_paise || 0);
   const rateGroups = getRateGroupSummary(lines);
   const hsnSummary = getHsnSummaryRows(lines);
@@ -161,7 +154,11 @@ export function buildVectorInvoicePdf(invoice, firmProfile = null, options = {})
   const totalPages = pages.length;
 
   for (let pIdx = 0; pIdx < totalPages; pIdx++) {
-    if (pIdx > 0) doc.addPage('a4', 'portrait');
+    if (startOnNewPage || pIdx > 0) doc.addPage('a4', 'portrait');
+
+    doc.setDrawColor(0, 0, 0);
+    doc.setTextColor(0, 0, 0);
+    doc.setLineWidth(0.176); // 0.5 pt
 
     const pageInfo = pages[pIdx];
     const isFirst = pageInfo.isFirst;
@@ -819,4 +816,21 @@ export function buildVectorInvoicePdf(invoice, firmProfile = null, options = {})
   }
 
   return doc;
+}
+
+/**
+ * Builds the official legal A4 PDF matching Excel Book1.xlsx sheet 230 exactly.
+ */
+export function buildVectorInvoicePdf(invoice, firmProfile = null, options = {}) {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  return appendVectorInvoiceToPdf(doc, invoice, firmProfile, {
+    ...options,
+    startOnNewPage: false,
+  });
 }

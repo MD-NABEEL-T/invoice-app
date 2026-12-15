@@ -18,12 +18,16 @@ export default function PwaInstallPrompt() {
 
   useEffect(() => {
     // Check if running in standalone PWA mode
-    if (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true
-    ) {
-      setIsInstalled(true);
-      return;
+    try {
+      if (
+        (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true
+      ) {
+        setIsInstalled(true);
+        return;
+      }
+    } catch {
+      // Ignore matchMedia errors on older WebViews
     }
 
     const handleBeforeInstall = (e) => {

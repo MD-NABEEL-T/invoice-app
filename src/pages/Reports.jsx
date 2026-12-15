@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
 import { financialYear } from '../lib/tax.js';
-import { formatRupees, formatDisplayDate } from '../lib/billUtils.js';
+import { formatRupees, computeBillStats } from '../lib/billUtils.js';
 import {
   buildHardcopyStatementRows,
   buildGstRegisterRows,
@@ -10,7 +10,6 @@ import {
   exportMonthEndExcel,
   exportGstr1Excel,
 } from '../lib/reports.js';
-import { generateMonthlyPdfBooklet } from '../lib/monthlyPdfBooklet.js';
 
 const MONTH_NAMES = [
   { val: 'all', label: 'All Months' },
@@ -36,6 +35,7 @@ export default function Reports() {
 
   const [invoices, setInvoices] = useState([]);
   const [buyersList, setBuyersList] = useState([]);
+  const [firmProfile, setFirmProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState('hardcopy'); // 'hardcopy' | 'gst' | 'hsn'
@@ -62,15 +62,22 @@ export default function Reports() {
         const { data, error } = await query;
         if (error) throw error;
 
-        // Fetch distinct buyers
-        const { data: bData } = await supabase
-          .from('buyers')
-          .select('id, name')
-          .order('name', { ascending: true });
+        // Fetch distinct buyers & firm profile
+        const [{ data: bData }, { data: firmData }] = await Promise.all([
+          supabase.from('buyers').select('id, name').order('name', { ascending: true }),
+          supabase.from('firm_profile').select('name, address, phone, email, gstin, declaration').eq('id', 1).maybeSingle(),
+        ]);
 
         if (!isCancelled) {
-          setInvoices(data || []);
+          const normalized = (data || []).map((inv) => ({
+            ...inv,
+            lines: Array.isArray(inv.lines)
+              ? [...inv.lines].sort((a, b) => (a.line_no || 0) - (b.line_no || 0))
+              : [],
+          }));
+          setInvoices(normalized);
           setBuyersList(bData || []);
+          if (firmData) setFirmProfile(firmData);
         }
       } catch (err) {
         console.error('Error fetching report data:', err);
@@ -130,6 +137,8 @@ export default function Reports() {
   }, [filteredInvoices]);
 
   const [splitByUnit, setSplitByUnit] = useState(false);
+
+  const liveStats = useMemo(() => computeBillStats(invoices), [invoices]);
 
   // 4. Build tabular data
   const hardcopyRows = useMemo(
@@ -207,9 +216,11 @@ export default function Reports() {
       const monthTitle = monthObj ? monthObj.label : 'All';
       const periodTitle = `FY_${selectedFy}_${monthTitle}`;
 
+      const { generateMonthlyPdfBooklet } = await import('../lib/monthlyPdfBooklet.js');
       const res = await generateMonthlyPdfBooklet({
         invoices: filteredInvoices,
         periodTitle,
+        firm: firmProfile,
       });
 
       setExportMessage(`Monthly PDF Booklet downloaded! Generated ${res.pageCount} pages in ${res.filename}.`);
@@ -361,6 +372,37 @@ export default function Reports() {
           {errorMsg}
         </div>
       )}
+
+      {/* Live Quick Stats (Moved from Home: Today & This Month) */}
+      <div className="grid grid-cols-2 gap-3 no-print">
+        <div className="bg-white p-4 rounded-2xl border-2 border-slate-300 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+              Today&apos;s Sales
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-xs font-extrabold bg-blue-100 text-blue-900">
+              {liveStats.todayCount} {liveStats.todayCount === 1 ? 'bill' : 'bills'}
+            </span>
+          </div>
+          <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 block mt-1.5">
+            {formatRupees(liveStats.todayTotalPaise)}
+          </span>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border-2 border-slate-300 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+              This Month
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-900">
+              {liveStats.monthCount} {liveStats.monthCount === 1 ? 'bill' : 'bills'}
+            </span>
+          </div>
+          <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 block mt-1.5">
+            {formatRupees(liveStats.monthTotalPaise)}
+          </span>
+        </div>
+      </div>
 
       {/* KPI Cards Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

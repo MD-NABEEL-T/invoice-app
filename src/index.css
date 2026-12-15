@@ -101,6 +101,20 @@ body {
   min-height: 48px;
 }
 
+/* Fallback for older Android Chrome (<87) & Samsung Internet (<14) lacking CSS `inset` shorthand */
+@supports not (inset: 0px) {
+  .inset-0 {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
+  .inset-y-0 {
+    top: 0;
+    bottom: 0;
+  }
+}
+
 /* ==========================================================================
    Print-specific CSS for A4 Invoices (Mobile, Tablet, Desktop)
    ========================================================================== */

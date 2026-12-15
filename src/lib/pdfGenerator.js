@@ -1,5 +1,3 @@
-import { jsPDF } from 'jspdf';
-import { buildVectorInvoicePdf } from './vectorPdfGenerator.js';
 import { getInvoicePdfFilename } from './invoiceLayout.js';
 
 /**
@@ -47,6 +45,7 @@ export async function generateInvoicePdfBlob(target, options = {}, maybeInvoice 
     throw new Error('No invoice data provided for PDF generation');
   }
 
+  const { buildVectorInvoicePdf } = await import('./vectorPdfGenerator.js');
   const doc = buildVectorInvoicePdf(invoice, firmProfile, options);
   const blob = doc.output('blob');
   const sizeBytes = blob.size;
